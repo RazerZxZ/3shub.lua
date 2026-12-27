@@ -479,10 +479,313 @@ function App.UpdateTabBadge(nameLabel, badgeType)
         )
     end
 end
+-- =========================================================================
+-- МОДУЛЬ: FAKE ECONOMY & INTERACTIVE PURCHASE (Вкладка Balance)
+-- =========================================================================
+App.FakeRobux = 1480250
+App.FakeEconomyEnabled = true
+App.PurchasedItems = App.PurchasedItems or {}
+App.HookedBuyButtons = setmetatable({}, { __mode = "k" })
+
+function App.FormatRobux(amount)
+	local formatted = tostring(math.floor(tonumber(amount) or 0))
+	while true do
+		local k
+		formatted, k = string.gsub(formatted, "^(-?%d+)(%d%d%d)", "%1,%2")
+		if k == 0 then break end
+	end
+	return formatted
+end
+
+function App.PlayPurchaseSound()
+	local snd = Instance.new("Sound")
+	snd.SoundId = "rbxassetid://131961136"
+	snd.Volume = 0.6
+	snd.Parent = game:GetService("SoundService")
+	snd:Play()
+	game:GetService("Debris"):AddItem(snd, 2)
+end
+
+function App.ShowNativeBuyPrompt(itemName, priceNum, onConfirm)
+	local coreGui = game:GetService("CoreGui")
+	local old = coreGui:FindFirstChild("ThreeSHubBuyPrompt")
+	if old then old:Destroy() end
+
+	local gui = Instance.new("ScreenGui")
+	gui.Name = "ThreeSHubBuyPrompt"
+	gui.DisplayOrder = 99999
+	gui.IgnoreGuiInset = true
+	gui.Parent = coreGui
+
+	local overlay = Instance.new("Frame")
+	overlay.Size = UDim2.fromScale(1, 1)
+	overlay.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+	overlay.BackgroundTransparency = 0.45
+	overlay.Parent = gui
+
+	local modal = Instance.new("Frame")
+	modal.Size = UDim2.fromOffset(380, 215)
+	modal.Position = UDim2.fromScale(0.5, 0.5)
+	modal.AnchorPoint = Vector2.new(0.5, 0.5)
+	modal.BackgroundColor3 = Color3.fromRGB(25, 27, 29)
+	modal.BorderSizePixel = 0
+	modal.Parent = overlay
+
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, 12)
+	corner.Parent = modal
+
+	local stroke = Instance.new("UIStroke")
+	stroke.Color = Color3.fromRGB(55, 58, 64)
+	stroke.Thickness = 1
+	stroke.Parent = modal
+
+	local title = Instance.new("TextLabel")
+	title.Size = UDim2.new(1, -32, 0, 36)
+	title.Position = UDim2.fromOffset(16, 8)
+	title.BackgroundTransparency = 1
+	title.Text = "Buy Item"
+	title.TextColor3 = Color3.fromRGB(255, 255, 255)
+	title.Font = Enum.Font.GothamBold
+	title.TextSize = 18
+	title.Parent = modal
+
+	local desc = Instance.new("TextLabel")
+	desc.Size = UDim2.new(1, -32, 0, 56)
+	desc.Position = UDim2.fromOffset(16, 48)
+	desc.BackgroundTransparency = 1
+	desc.TextWrapped = true
+	desc.RichText = true
+	desc.Text = string.format(
+		'Would you like to buy <b>"%s"</b> for <font color="#00B06F"><b>R$ %s</b></font>?',
+		tostring(itemName or "Limited Item"),
+		App.FormatRobux(priceNum)
+	)
+	desc.TextColor3 = Color3.fromRGB(210, 214, 220)
+	desc.Font = Enum.Font.Gotham
+	desc.TextSize = 14
+	desc.Parent = modal
+
+	local afterText = Instance.new("TextLabel")
+	afterText.Size = UDim2.new(1, -32, 0, 22)
+	afterText.Position = UDim2.fromOffset(16, 110)
+	afterText.BackgroundTransparency = 1
+	afterText.Text = "Your balance after this transaction will be R$ " .. App.FormatRobux(math.max(0, App.FakeRobux - priceNum))
+	afterText.TextColor3 = Color3.fromRGB(145, 150, 160)
+	afterText.Font = Enum.Font.Gotham
+	afterText.TextSize = 12
+	afterText.Parent = modal
+
+	local cancelBtn = Instance.new("TextButton")
+	cancelBtn.Size = UDim2.new(0.5, -22, 0, 38)
+	cancelBtn.Position = UDim2.new(0, 16, 1, -52)
+	cancelBtn.BackgroundColor3 = Color3.fromRGB(45, 48, 54)
+	cancelBtn.Text = "Cancel"
+	cancelBtn.TextColor3 = Color3.fromRGB(230, 230, 235)
+	cancelBtn.Font = Enum.Font.GothamSemibold
+	cancelBtn.TextSize = 14
+	cancelBtn.Parent = modal
+	Instance.new("UICorner", cancelBtn).CornerRadius = UDim.new(0, 8)
+
+	local buyBtn = Instance.new("TextButton")
+	buyBtn.Size = UDim2.new(0.5, -22, 0, 38)
+	buyBtn.Position = UDim2.new(0.5, 6, 1, -52)
+	buyBtn.BackgroundColor3 = Color3.fromRGB(0, 176, 111)
+	buyBtn.Text = "Buy"
+	buyBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+	buyBtn.Font = Enum.Font.GothamBold
+	buyBtn.TextSize = 14
+	buyBtn.Parent = modal
+	Instance.new("UICorner", buyBtn).CornerRadius = UDim.new(0, 8)
+
+	cancelBtn.MouseButton1Click:Connect(function()
+		gui:Destroy()
+	end)
+
+	buyBtn.MouseButton1Click:Connect(function()
+		if App.FakeRobux >= priceNum then
+			App.FakeRobux = App.FakeRobux - priceNum
+			if App.UpdateBalanceDisplay then App.UpdateBalanceDisplay() end
+			App.PlayPurchaseSound()
+			if onConfirm then onConfirm() end
+		else
+			buyBtn.Text = "Insufficient R$"
+			buyBtn.BackgroundColor3 = Color3.fromRGB(200, 60, 60)
+			task.wait(0.8)
+		end
+		if gui and gui.Parent then gui:Destroy() end
+	end)
+end
+
+function App.ProcessFakeEconomy()
+	if not App.FakeEconomyEnabled then return end
+	local coreGui = game:GetService("CoreGui")
+
+	-- 1. Подмена баланса Robux в верхних/системных меню Roblox
+	for _, obj in ipairs(coreGui:GetDescendants()) do
+		if obj:IsA("TextLabel") and obj.Visible then
+			local n = obj.Name:lower()
+			if n:find("robux") or n:find("balance") or n:find("currency") then
+				if tonumber((obj.Text:gsub("[,%sR$]", ""))) then
+					obj.Text = App.FormatRobux(App.FakeRobux)
+				end
+			end
+		end
+	end
+
+	-- 2. Перехват кнопок цены в Examine Avatar (при просмотре своего профиля)
+	local inspectMenu = coreGui:FindFirstChild("InspectMenu", true)
+	if not inspectMenu or not inspectMenu.Visible then return end
+
+	local isSelf = false
+	for _, lbl in ipairs(inspectMenu:GetDescendants()) do
+		if lbl:IsA("TextLabel") and lbl.Text:find(game:GetService("Players").LocalPlayer.Name .. "'s Avatar", 1, true) then
+			isSelf = true
+			break
+		end
+	end
+	if not isSelf then return end
+
+	for _, btn in ipairs(inspectMenu:GetDescendants()) do
+		if (btn:IsA("TextButton") or btn:IsA("ImageButton")) and btn.Visible then
+			local priceLabel = nil
+			local itemTitle = "Catalog Item"
+
+			for _, child in ipairs(btn:GetDescendants()) do
+				if child:IsA("TextLabel") then
+					local clean = child.Text:gsub("[,%s]", "")
+					if tonumber(clean) and tonumber(clean) > 0 then
+						priceLabel = child
+					end
+				end
+			end
+
+			if priceLabel then
+				local parentCard = btn.Parent
+				if parentCard then
+					for _, sibling in ipairs(parentCard:GetDescendants()) do
+						if sibling:IsA("TextLabel") and sibling ~= priceLabel and #sibling.Text > 2 and not tonumber((sibling.Text:gsub("[,%s]", ""))) then
+							itemTitle = sibling.Text
+							break
+						end
+					end
+				end
+
+				if App.PurchasedItems[itemTitle] then
+					priceLabel.Text = "Owned"
+					for _, ic in ipairs(btn:GetDescendants()) do
+						if ic:IsA("ImageLabel") then ic.Visible = false end
+					end
+				elseif not App.HookedBuyButtons[btn] then
+					App.HookedBuyButtons[btn] = true
+					btn.MouseButton1Click:Connect(function()
+						local rawPrice = tonumber((priceLabel.Text:gsub("[,%s]", ""))) or 0
+						if rawPrice > 0 and not App.PurchasedItems[itemTitle] then
+							App.ShowNativeBuyPrompt(itemTitle, rawPrice, function()
+								App.PurchasedItems[itemTitle] = true
+								priceLabel.Text = "Owned"
+								for _, ic in ipairs(btn:GetDescendants()) do
+									if ic:IsA("ImageLabel") then ic.Visible = false end
+								end
+							end)
+						end
+					end)
+				end
+			end
+		end
+	end
+end
+
+function App.BuildBalanceTab(parentPage)
+	local card = Instance.new("Frame")
+	card.Size = UDim2.new(1, -16, 0, 110)
+	card.Position = UDim2.fromOffset(8, 8)
+	card.BackgroundColor3 = Color3.fromRGB(24, 24, 31)
+	card.Parent = parentPage
+	Instance.new("UICorner", card).CornerRadius = UDim.new(0, 10)
+
+	local header = Instance.new("TextLabel")
+	header.Size = UDim2.new(1, -24, 0, 24)
+	header.Position = UDim2.fromOffset(12, 10)
+	header.BackgroundTransparency = 1
+	header.TextXAlignment = Enum.TextXAlignment.Left
+	header.Text = "LOCAL ROBUX BALANCE"
+	header.TextColor3 = Color3.fromRGB(140, 142, 155)
+	header.Font = Enum.Font.GothamBold
+	header.TextSize = 11
+	header.Parent = card
+
+	local balLabel = Instance.new("TextLabel")
+	balLabel.Size = UDim2.new(1, -24, 0, 42)
+	balLabel.Position = UDim2.fromOffset(12, 34)
+	balLabel.BackgroundTransparency = 1
+	balLabel.TextXAlignment = Enum.TextXAlignment.Left
+	balLabel.Text = "R$ " .. App.FormatRobux(App.FakeRobux)
+	balLabel.TextColor3 = Color3.fromRGB(0, 210, 130)
+	balLabel.Font = Enum.Font.GothamBlack
+	balLabel.TextSize = 28
+	balLabel.Parent = card
+
+	App.UpdateBalanceDisplay = function()
+		if balLabel and balLabel.Parent then
+			balLabel.Text = "R$ " .. App.FormatRobux(App.FakeRobux)
+		end
+	end
+
+	local inputBox = Instance.new("TextBox")
+	inputBox.Size = UDim2.new(1, -16, 0, 36)
+	inputBox.Position = UDim2.fromOffset(8, 128)
+	inputBox.BackgroundColor3 = Color3.fromRGB(28, 28, 36)
+	inputBox.PlaceholderText = "Введи свой баланс (например: 5000000)..."
+	inputBox.Text = ""
+	inputBox.TextColor3 = Color3.fromRGB(240, 240, 245)
+	inputBox.Font = Enum.Font.GothamSemibold
+	inputBox.TextSize = 13
+	inputBox.Parent = parentPage
+	Instance.new("UICorner", inputBox).CornerRadius = UDim.new(0, 8)
+
+	inputBox.FocusLost:Connect(function()
+		local val = tonumber((inputBox.Text:gsub("[,%s]", "")))
+		if val then
+			App.FakeRobux = math.max(0, math.floor(val))
+			App.UpdateBalanceDisplay()
+			inputBox.Text = ""
+		end
+	end)
+
+	local presets = {
+		{ label = "+100K R$", add = 100000 },
+		{ label = "+1M R$", add = 1000000 },
+		{ label = "999M R$", set = 999999999 },
+	}
+
+	for i, p in ipairs(presets) do
+		local b = Instance.new("TextButton")
+		b.Size = UDim2.new(0.32, -4, 0, 34)
+		b.Position = UDim2.new((i - 1) * 0.34, 8, 0, 174)
+		b.BackgroundColor3 = Color3.fromRGB(36, 37, 48)
+		b.Text = p.label
+		b.TextColor3 = Color3.fromRGB(235, 235, 245)
+		b.Font = Enum.Font.GothamBold
+		b.TextSize = 12
+		b.Parent = parentPage
+		Instance.new("UICorner", b).CornerRadius = UDim.new(0, 8)
+
+		b.MouseButton1Click:Connect(function()
+			if p.set then
+				App.FakeRobux = p.set
+			else
+				App.FakeRobux = App.FakeRobux + p.add
+			end
+			App.UpdateBalanceDisplay()
+		end)
+	end
+end
 
 -- ==================== ЕДИНЫЙ ФОНОВЫЙ ДВИЖОК ====================
 task.spawn(function()
     while task.wait(0.35) do
+            pcall(App.ProcessFakeEconomy)
         -- 1. Спуфер Tab/ESC, ник над головой и значки в Tab
         for origId, data in pairs(App.SpoofDB) do
             local p = data.Player
@@ -721,7 +1024,8 @@ App.UI.TargetSubLbl = TargetSubLbl
 
 local Pages = {}
 local NavBtns = {}
-local tabNames = {"Catalog", "Morpher", "Spoofer", "Badges", "Outfits", "Players"}
+local tabNames = {"Catalog", "Morpher", "Spoofer", "Badges", "Outfits", "Players", "Balance"}
+
 
 local function switchTab(name)
     for k, page in pairs(Pages) do page.Visible = (k == name) end
@@ -758,6 +1062,8 @@ end
 
 App.UI.Main = Main
 App.UI.Pages = Pages
+if App.BuildBalanceTab then App.BuildBalanceTab(App.UI.Pages.Balance) end
+
 -- ==================== 3D-РЕНДЕР АВАТАРА И КАТАЛОГ ====================
 function App.UpdateLiveAvatar()
     local vp = App.UI.AvatarVP
