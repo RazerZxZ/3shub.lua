@@ -657,13 +657,15 @@ Sidebar.Parent = Main
 Instance.new("UICorner", Sidebar).CornerRadius = UDim.new(0, 10)
 
 local Logo = Instance.new("TextLabel")
-Logo.Size = UDim2.new(1, -20, 0, 26)
-Logo.Position = UDim2.new(0, 16, 0, 14)
+Logo.Size = UDim2.new(1, -20, 0, 28)
+Logo.Position = UDim2.new(0, 14, 0, 10)
 Logo.BackgroundTransparency = 1
-Logo.Text = "3s hub  •  All-in-One"
+Logo.RichText = true
+Logo.Text = '<font color="#787885"><s>3shub</s></font> lasered by fallendivine'
 Logo.TextColor3 = Color3.fromRGB(245, 245, 250)
 Logo.Font = Enum.Font.GothamBold
-Logo.TextSize = 15
+Logo.TextSize = 10
+Logo.TextWrapped = true
 Logo.TextXAlignment = Enum.TextXAlignment.Left
 Logo.Parent = Sidebar
 
