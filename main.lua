@@ -334,6 +334,151 @@ end
 
 for _, p in ipairs(Players:GetPlayers()) do hookPlayer(p) end
 Players.PlayerAdded:Connect(hookPlayer)
+-- ==================== ХЕЛПЕРЫ ДЛЯ OWNED И ЗНАЧКОВ ====================
+local BUILDER_REG = Font.new(
+    "rbxasset://LuaPackages/Packages/_Index/BuilderIcons/BuilderIcons/BuilderIcons.json",
+    Enum.FontWeight.Regular,
+    Enum.FontStyle.Normal
+)
+local BUILDER_BOLD = Font.new(
+    "rbxasset://LuaPackages/Packages/_Index/BuilderIcons/BuilderIcons/BuilderIcons.json",
+    Enum.FontWeight.Bold,
+    Enum.FontStyle.Normal
+)
+
+function App.InjectOwnedBanner(tryOnLabel)
+    local tryBtn = tryOnLabel.Parent
+    while tryBtn and not tryBtn:IsA("GuiButton") and tryBtn.Parent ~= CoreGui do
+        tryBtn = tryBtn.Parent
+    end
+    local row = tryBtn and tryBtn.Parent
+    if not row or row:FindFirstChild("FakeOwnedBanner") then return end
+
+    local h = (tryBtn.AbsoluteSize.Y > 10) and tryBtn.AbsoluteSize.Y or 34
+    local banner = Instance.new("TextButton")
+    banner.Name = "FakeOwnedBanner"
+    banner.Size = UDim2.new(0, 290, 0, h)
+    banner.BackgroundColor3 = Color3.fromRGB(32, 34, 40)
+    banner.BorderSizePixel = 0
+    banner.Text = ""
+    banner.LayoutOrder = -100
+    banner.Parent = row
+    Instance.new("UICorner", banner).CornerRadius = UDim.new(0, 8)
+
+    local icon = Instance.new("TextLabel")
+    icon.Size = UDim2.new(0, 18, 0, 18)
+    icon.Position = UDim2.new(0, 11, 0.5, -9)
+    icon.BackgroundTransparency = 1
+    icon.FontFace = BUILDER_BOLD
+    icon.Text = "shopping-basket-check"
+    icon.TextSize = 16
+    icon.TextColor3 = Color3.fromRGB(235, 237, 242)
+    icon.Parent = banner
+
+    local lbl = Instance.new("TextLabel")
+    lbl.Size = UDim2.new(1, -38, 1, 0)
+    lbl.Position = UDim2.new(0, 34, 0, 0)
+    lbl.BackgroundTransparency = 1
+    lbl.Text = "Owned Items (1)"
+    lbl.TextColor3 = Color3.fromRGB(235, 237, 242)
+    lbl.Font = Enum.Font.GothamMedium
+    lbl.TextSize = 13
+    lbl.TextXAlignment = Enum.TextXAlignment.Left
+    lbl.Parent = banner
+end
+
+function App.GetSingleItemCard(priceObj)
+    local curr = priceObj.Parent
+    for _ = 1, 6 do
+        if not curr or curr == CoreGui or curr:IsA("ScrollingFrame") then break end
+        local thumbs = {}
+        for _, desc in ipairs(curr:GetDescendants()) do
+            if desc:IsA("ImageLabel") and desc.Image ~= "" then
+                local w, h = desc.AbsoluteSize.X, desc.AbsoluteSize.Y
+                if w >= 50 and w <= 105 and math.abs(w - h) <= 4 then
+                    table.insert(thumbs, desc)
+                end
+            end
+        end
+        if #thumbs == 1 then
+            return curr, thumbs[1]
+        elseif #thumbs > 1 then
+            return nil, nil
+        end
+        curr = curr.Parent
+    end
+    return nil, nil
+end
+
+function App.IsLimitedCard(card, thumb)
+    for _, desc in ipairs(card:GetDescendants()) do
+        if desc:IsA("TextLabel") and (desc.Text:find("#", 1, true) or desc.Text == "Sold Out") then
+            return true
+        elseif desc:IsA("ImageLabel") and desc ~= thumb and desc.Image ~= "" then
+            local w, h = desc.AbsoluteSize.X, desc.AbsoluteSize.Y
+            if w >= 12 and w <= 45 and h >= 12 and h <= 45 then
+                if math.abs(desc.AbsolutePosition.X - thumb.AbsolutePosition.X) <= 70 and math.abs(desc.AbsolutePosition.Y - thumb.AbsolutePosition.Y) <= 70 then
+                    return true
+                end
+            end
+        end
+    end
+    return false
+end
+
+function App.UpdateTabBadge(nameLabel, badgeType)
+    local row = nameLabel.Parent
+    if not row then return end
+
+    local isPopup = false
+    local curr = row
+    for _ = 1, 4 do
+        if not curr or curr == CoreGui then break end
+        for _, d in ipairs(curr:GetDescendants()) do
+            if d:IsA("TextLabel") and d ~= nameLabel and (d.Text:sub(1, 1) == "@" or d.Text == "Examine Avatar" or d.Text == "Friend request") then
+                isPopup = true
+                break
+            end
+        end
+        if isPopup then break end
+        curr = curr.Parent
+    end
+
+    local badge = row:FindFirstChild("FakeHexBadge")
+    if not badgeType or isPopup then
+        if badge then badge:Destroy() end
+        return
+    end
+
+    if not badge then
+        badge = Instance.new("TextLabel")
+        badge.Name = "FakeHexBadge"
+        badge.Size = UDim2.new(0, 18, 0, 18)
+        badge.BackgroundTransparency = 1
+        badge.TextSize = 15
+        badge.LayoutOrder = nameLabel.LayoutOrder - 1
+        badge.Parent = row
+    end
+
+    if badgeType == "Plus" then
+        badge.FontFace = BUILDER_REG
+        badge.Text = "roblox-plus"
+        badge.TextColor3 = Color3.fromRGB(235, 237, 242)
+    else
+        badge.FontFace = BUILDER_BOLD
+        badge.Text = "verified"
+        badge.TextColor3 = Color3.fromRGB(51, 149, 255)
+    end
+
+    if not row:FindFirstChildOfClass("UIListLayout") then
+        badge.Position = UDim2.new(
+            nameLabel.Position.X.Scale,
+            nameLabel.Position.X.Offset - 22,
+            nameLabel.Position.Y.Scale,
+            nameLabel.Position.Y.Offset + math.floor((nameLabel.AbsoluteSize.Y - 18) / 2)
+        )
+    end
+end
 
 -- ==================== ЕДИНЫЙ ФОНОВЫЙ ДВИЖОК ====================
 task.spawn(function()
